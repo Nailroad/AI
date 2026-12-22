@@ -1,0 +1,40 @@
+# 환경변수와 키. 절대 커밋하지 않는다.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# 가상환경
+.venv/
+venv/
+env/
+
+# 테스트·린트·타입 검사 캐시
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# 모델 가중치와 로컬 데이터. 실제 디자인 이미지는 S3에서만 읽는다.
+models/
+data/
+*.pt
+*.safetensors
+*.onnx
+
+# IDE·OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
