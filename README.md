@@ -16,17 +16,56 @@
 
 분류 항목과 판정 기준은 BE 레포의 `scripts/migrations/2026-12-19_design_filter_option.sql`로 DB에 들어가며, 이 서버는 읽기만 합니다.
 
+## 기술 스택
+
+- Python 3.12
+- FastAPI · Uvicorn
+- OpenAI Responses API (structured outputs)
+- PostgreSQL (psycopg)
+- AWS S3 (boto3) · Pillow
+
+## 구조
+
+| 파일 | 역할 |
+| --- | --- |
+| `app/main.py` | API (`POST /classify`, `GET /health`) |
+| `app/classifier.py` | 분류 흐름: 기준 읽기 → 전처리 → Vision 분석 → 검증, 틀리면 재요청 |
+| `app/criteria.py` | DB에서 노출 중인 필터 항목과 판정 기준 읽기 |
+| `app/prompt.py` | 분류 기준으로 지시문과 응답 형식(JSON Schema) 만들기 |
+| `app/images.py` | S3 이미지 읽기, 방향 보정·크기 조정·JPEG 변환 |
+| `app/vision.py` | OpenAI Responses API 호출 |
+| `app/validator.py` | 카테고리마다 1개 이상, 컬러 1개, 허용된 코드인지 검사 |
+
 ## 로컬 실행
 
 `.env.example`을 `.env`로 복사해 값을 채웁니다. `.env`는 커밋하지 않습니다.
 
 | 환경변수 | 설명 |
 | --- | --- |
-| `DB_URL` | 분류 기준을 읽을 PostgreSQL 주소 |
+| `DB_URL` | 분류 기준을 읽을 PostgreSQL 주소 (예: `postgresql://localhost:5432/nailroad`) |
 | `DB_USERNAME` | PostgreSQL 사용자 이름 |
 | `DB_PASSWORD` | PostgreSQL 비밀번호 |
 | `AWS_REGION` | 이미지 S3 버킷 리전 |
 | `S3_BUCKET` | 이미지 S3 버킷 이름 |
-| `VISION_API_KEY` | Vision API 키 |
+| `OPENAI_API_KEY` | OpenAI API 키 |
+| `VISION_MODEL` | 분류에 쓸 모델 (기본값 `gpt-6-luna`) |
+| `VISION_REASONING_EFFORT` | 추론 강도 (기본값 `medium`) |
+| `VISION_MAX_ATTEMPTS` | 재요청을 포함한 최대 시도 횟수 (기본값 3) |
+| `IMAGE_MAX_SIDE` | 전처리 후 이미지 긴 변 최대 길이 (기본값 1536) |
 
-서버 실행 방법은 초기 세팅 작업에서 추가합니다.
+```bash
+python -m venv .venv
+.venv/Scripts/activate        # macOS·Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+```
+
+API 문서는 `http://localhost:8000/docs`에서 볼 수 있습니다.
+
+## 테스트
+
+```bash
+pytest
+```
+
+테스트는 DB, S3, OpenAI를 호출하지 않습니다. `develop`이나 `main`으로 PR을 올리면 GitHub Actions(`.github/workflows/ci.yml`)가 같은 테스트를 실행합니다.
