@@ -68,4 +68,4 @@ API 문서는 `http://localhost:8000/docs`에서 볼 수 있습니다.
 pytest
 ```
 
-테스트는 DB, S3, OpenAI를 호출하지 않습니다.
+테스트는 DB, S3, OpenAI를 호출하지 않습니다. `develop`이나 `main`으로 PR을 올리면 GitHub Actions(`.github/workflows/ci.yml`)가 같은 테스트를 실행합니다.
