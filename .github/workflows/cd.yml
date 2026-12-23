@@ -1,0 +1,83 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+# 운영 배포가 겹치지 않게 직렬화합니다. 서버에서도 BE 배포와 같은 잠금 파일로 한 번 더 막습니다.
+concurrency:
+  group: nailroad-ai-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: GitHub OIDC로 AWS 인증
+        uses: aws-actions/configure-aws-credentials@acca2b1b2070338fb9fd1ca27ecee81d687e58e5 # v6.1.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Amazon ECR 로그인
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@fa648b43de3d4d023bcb3f89ed6940096949c419 # v2.1.5
+      - name: Amazon ECR 이미지 게시
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 15
+        with:
+          context: .
+          platforms: linux/amd64
+          tags: ${{ steps.login-ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+          push: true
+
+      - name: main 최신 커밋 확인
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main에 더 최신 커밋이 있어 배포를 건너뜁니다."
+          fi
+      - name: EC2 AI 서버 갱신
+        if: steps.release.outputs.current == 'true'
+        timeout-minutes: 15
+        env:
+          # 운영 서버는 이번 실행에서 게시한 이미지의 digest로 다운로드합니다.
+          IMAGE: ${{ steps.login-ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}@${{ steps.push.outputs.digest }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ vars.EC2_USERNAME || 'ubuntu' }}
+          EC2_SSH_PORT: ${{ vars.EC2_SSH_PORT || '22' }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          : "${EC2_HOST:?Set EC2_HOST}" "${EC2_SSH_KEY:?Set EC2_SSH_KEY}" "${EC2_KNOWN_HOSTS:?Set EC2_KNOWN_HOSTS}"
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/nailroad-deploy
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/nailroad-deploy
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          target="$EC2_USERNAME@$EC2_HOST"
+          incoming=".incoming-ai-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          options=(-i ~/.ssh/nailroad-deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15)
+          ssh "${options[@]}" -p "$EC2_SSH_PORT" "$target" "mkdir -p ~/nailroad/$incoming"
+          scp "${options[@]}" -P "$EC2_SSH_PORT" scripts/deploy-ai.sh "$target:nailroad/$incoming/"
+          printf -v remote_command "cd ~/nailroad && trap 'rm -rf -- %s' EXIT && bash %q %q" \
+            "$incoming" "$incoming/deploy-ai.sh" "$IMAGE"
+          ssh "${options[@]}" -p "$EC2_SSH_PORT" "$target" "$remote_command"

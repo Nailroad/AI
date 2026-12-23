@@ -30,3 +30,6 @@ jobs:
       # OpenAI·S3·DB는 가짜 객체로 대신하므로 외부 키 없이 돌아갑니다.
       - name: 테스트
         run: python -m pytest -q
+      - name: Docker 이미지 빌드 확인
+        if: github.event_name == 'pull_request'
+        run: docker build -t nailroad-ai:ci .
