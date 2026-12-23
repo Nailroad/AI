@@ -51,3 +51,14 @@ def test_EXIF_방향대로_돌린다():
 def test_이미지가_아니면_거부한다():
     with pytest.raises(InvalidImageError):
         prepare_image(b"not an image", max_side=100)
+
+
+def test_아이폰_HEIC_사진도_JPEG로_바꾼다():
+    buffer = io.BytesIO()
+    Image.new("RGB", (400, 300), (220, 150, 170)).save(buffer, format="HEIF")
+
+    prepared = prepare_image(buffer.getvalue(), max_side=200)
+
+    assert (prepared.width, prepared.height) == (200, 150)
+    red, green, blue = _decode(prepared.data_url).getpixel((100, 75))
+    assert abs(red - 220) < 15 and abs(green - 150) < 15 and abs(blue - 170) < 15

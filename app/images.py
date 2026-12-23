@@ -8,8 +8,12 @@ from typing import Protocol
 import boto3
 from botocore.exceptions import ClientError
 from PIL import Image, ImageOps, UnidentifiedImageError
+from pillow_heif import register_heif_opener
 
 from app.config import Settings
+
+# 아이폰 사진(HEIC·HEIF)도 업로드할 수 있으므로 Pillow가 읽을 수 있게 등록한다.
+register_heif_opener()
 
 
 class ImageNotFoundError(Exception):
