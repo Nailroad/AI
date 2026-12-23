@@ -4,5 +4,6 @@ openai==3.74.1
 psycopg[binary]==3.3.10
 boto3==1.45.6
 pillow==13.0.0
+pillow-heif==1.9.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
