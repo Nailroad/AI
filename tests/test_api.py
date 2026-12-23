@@ -1,5 +1,8 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.classifier import ClassificationFailedError, ClassificationResult
 from app.images import ImageNotFoundError, InvalidImageError
@@ -64,3 +67,25 @@ def test_이미지_key가_없으면_거부한다(client_with):
 
 def test_헬스체크(client_with):
     assert client_with(StubClassifier()).get("/health").json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("missing", [None, ""])
+def test_설정이_빠지거나_비어_있으면_서버가_시작되지_않는다(monkeypatch, missing):
+    from app.config import get_settings
+
+    for name in ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "AWS_REGION", "S3_BUCKET", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "set")
+    if missing is None:
+        monkeypatch.delenv("DB_PASSWORD")
+    else:
+        monkeypatch.setenv("DB_PASSWORD", missing)
+    monkeypatch.chdir(Path(__file__).parent)  # 로컬 .env를 읽지 않게 한다.
+    get_settings.cache_clear()
+    get_classifier.cache_clear()
+    try:
+        with pytest.raises(ValidationError):
+            with TestClient(app):
+                pass
+    finally:
+        get_settings.cache_clear()
+        get_classifier.cache_clear()

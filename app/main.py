@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
 import openai
@@ -13,7 +15,15 @@ from app.vision import OpenAIVisionClient, VisionIncompleteError, VisionRefusalE
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Nailroad AI", description="네일 디자인 이미지 자동 분류 서버")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # 환경변수가 빠졌으면 첫 분류 요청이 아니라 시작할 때 실패시켜, 배포 헬스체크에서 걸리게 한다.
+    app.dependency_overrides.get(get_classifier, get_classifier)()
+    yield
+
+
+app = FastAPI(title="Nailroad AI", description="네일 디자인 이미지 자동 분류 서버", lifespan=lifespan)
 
 
 class ClassifyRequest(BaseModel):

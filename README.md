@@ -69,3 +69,19 @@ pytest
 ```
 
 테스트는 DB, S3, OpenAI를 호출하지 않습니다. `develop`이나 `main`으로 PR을 올리면 GitHub Actions(`.github/workflows/ci.yml`)가 같은 테스트를 실행합니다.
+
+## 배포
+
+`main`에 푸시하면 CD(`.github/workflows/cd.yml`)가 테스트 → 이미지 빌드 → Amazon ECR 게시 → EC2의 `ai` 컨테이너 교체 순서로 진행합니다.
+
+- 컨테이너 구성은 BE 레포의 `compose-prod.yaml`에 `ai` 프로필로 정의합니다. BE 배포는 이 컨테이너를 건드리지 않습니다.
+- 서버에서는 `scripts/deploy-ai.sh`가 BE 배포와 같은 잠금 파일(`.deploy.lock`)을 잡고 `ai`만 교체합니다. 헬스체크가 통과하면 이미지 주소를 서버 `.env`의 `AI_IMAGE`에 저장하고, 실패하면 이전 이미지로 되돌립니다.
+- 필요한 환경변수가 빠지면 서버가 시작되지 않아 배포가 실패합니다.
+- 외부 포트는 열지 않습니다. BE가 같은 compose 네트워크에서 `http://ai:8000`으로 호출합니다.
+
+로컬에서 이미지 확인:
+
+```bash
+docker build -t nailroad-ai:local .
+docker run --rm -p 8000:8000 --env-file .env nailroad-ai:local
+```
